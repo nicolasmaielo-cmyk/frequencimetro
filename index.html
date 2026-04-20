@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Monitor PRO Premium</title>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+<style>
+body {
+  background: linear-gradient(180deg, #0a0a0a, #000);
+  color: white;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  margin: 0;
+}
+
+.hidden { display:none; }
+
+.container {
+  max-width: 420px;
+  margin: auto;
+  padding: 20px;
+}
+
+.fade {
+  animation: fadeIn 0.4s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.header {
+  font-size: 22px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+input, select {
+  width: 100%;
+  padding: 14px;
+  margin: 6px 0;
+  border-radius: 12px;
+  border: none;
+  background: #1c1c1e;
+  color: white;
+}
+
+button {
+  width: 100%;
+  padding: 14px;
+  margin: 6px 0;
+  border-radius: 16px;
+  border: none;
+  background: linear-gradient(145deg, #2c2c2e, #1c1c1e);
+  color: white;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+button:active { transform: scale(0.96); }
+
+.card {
+  background: rgba(255,255,255,0.05);
+  backdrop-filter: blur(20px);
+  padding: 18px;
+  margin: 12px 0;
+  border-radius: 20px;
+}
+
+.painel {
+  background: rgba(255,255,255,0.08);
+  backdrop-filter: blur(30px);
+  border-radius: 30px;
+  padding: 30px;
+  margin-top: 20px;
+}
+
+.bpm { font-size: 70px; }
+.percentual { font-size: 28px; opacity:0.7; }
+.desc { font-size:12px; color:#aaa; }
+</style>
+</head>
+
+<body>
+
+<!-- ALUNOS -->
+<div id="telaAlunos" class="container fade">
+<div class="header">Seus Alunos</div>
+
+<input id="novoAluno" placeholder="Nome do aluno">
+<button onclick="addAluno()"><i class="fa-solid fa-user-plus"></i> Adicionar</button>
+
+<div id="lista"></div>
+</div>
+
+<!-- TREINO -->
+<div id="telaTreino" class="container hidden">
+
+<div class="header" id="nomeAluno"></div>
+
+<button onclick="voltar()"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+
+<input id="peso" type="number" placeholder="Peso">
+<input id="idade" type="number" placeholder="Idade">
+
+<select id="tipoTreino">
+<option value="musculacao">Musculação</option>
+<option value="cardio">Cardio</option>
+</select>
+
+<select id="intensidade">
+<option value="5">Leve</option>
+<option value="6">Moderado</option>
+<option value="8">Pesado</option>
+</select>
+
+<button onclick="conectar()"><i class="fa-solid fa-bluetooth"></i> Conectar</button>
+<button onclick="novoTreino()"><i class="fa-solid fa-rotate"></i> Novo</button>
+<button onclick="finalizar()"><i class="fa-solid fa-stop"></i> Finalizar</button>
+<button onclick="salvar()"><i class="fa-solid fa-save"></i> Salvar</button>
+
+<div id="painel" class="painel">
+<div id="percentual">0%</div>
+<div class="bpm" id="bpm">--</div>
+<div id="calorias">0 kcal</div>
+</div>
+
+<div id="tempo">Tempo: 0</div>
+<div id="media">Média: --</div>
+<div id="max">Máx: --</div>
+
+<h3>Histórico</h3>
+<div id="historico"></div>
+
+</div>
+
+<script>
+
+let aluno=null;
+let device=null,ativo=false;
+let calorias=0,ultimo=0,inicio=0;
+let bpmTotal=0,leituras=0,bpmMax=0;
+let ultimaZonaTempo=Date.now();
+
+let zonas={"Zona 1":0,"Zona 2":0,"Zona 3":0,"Zona 4":0,"Zona 5":0};
+
+// ===== ALUNOS =====
+function addAluno(){
+let nome=document.getElementById('novoAluno').value;
+if(!nome)return;
+let lista=JSON.parse(localStorage.getItem('alunos'))||[];
+lista.push(nome);
+localStorage.setItem('alunos',JSON.stringify(lista));
+render();
+}
+
+function render(){
+let lista=JSON.parse(localStorage.getItem('alunos'))||[];
+let div=document.getElementById('lista');
+div.innerHTML='';
+lista.forEach(n=>{
+div.innerHTML+=`<div class="card">${n}
+<button onclick="abrir('${n}')">Entrar</button></div>`;
+});
+}
+render();
+
+function abrir(n){
+aluno=n;
+document.getElementById('nomeAluno').innerText=n;
+document.getElementById('telaAlunos').classList.add('hidden');
+
+let t=document.getElementById('telaTreino');
+t.classList.remove('hidden');
+t.classList.add('fade');
+
+mostrar();
+}
+
+function voltar(){
+let a=document.getElementById('telaAlunos');
+a.classList.remove('hidden');
+a.classList.add('fade');
+document.getElementById('telaTreino').classList.add('hidden');
+}
+
+// ===== ZONA =====
+function zona(bpm,idade){
+let fc=220-idade;
+let p=bpm/fc;
+if(p<0.6)return["Zona 1","#0f0"];
+if(p<0.7)return["Zona 2","#0ff"];
+if(p<0.8)return["Zona 3","#ff0"];
+if(p<0.9)return["Zona 4","#f80"];
+return["Zona 5","#f00"];
+}
+
+// ===== TRIMP =====
+function calcularTRIMP(z){
+let pesos={"Zona 1":1,"Zona 2":2,"Zona 3":3,"Zona 4":4,"Zona 5":5};
+let t=0;
+for(let k in z){ t+=z[k]*pesos[k]; }
+return t;
+}
+
+// ===== INTERPRETAÇÃO =====
+function interpretar(z,densidade,trimp){
+
+if(trimp > 300 && densidade > 0.6) return "Treino intenso e bem aproveitado";
+if(trimp > 200) return "Treino moderado";
+if(densidade < 0.4) return "Baixo aproveitamento";
+return "Treino leve";
+}
+
+// ===== CALORIAS =====
+function calc(bpm,peso,idade){
+if(bpm<90)return calorias;
+let now=Date.now();
+let d=(now-ultimo)/1000;
+if(d<=0||d>5)d=1;
+ultimo=now;
+
+let tipo=document.getElementById('tipoTreino').value;
+
+let c=0;
+if(tipo==="cardio"){
+c=((0.63*bpm+0.19*peso+0.2*idade-55)/4.18)*(d/60);
+}else{
+let MET=parseFloat(document.getElementById('intensidade').value);
+c=(MET*peso*3.5/200)*(d/60)*1.8;
+}
+
+calorias+=c;
+return calorias.toFixed(1);
+}
+
+// ===== BLUETOOTH =====
+async function conectar(){
+
+let idade=parseInt(document.getElementById('idade').value);
+let peso=parseFloat(document.getElementById('peso').value);
+
+device=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+let s=await device.gatt.connect();
+let service=await s.getPrimaryService('heart_rate');
+let char=await service.getCharacteristic('heart_rate_measurement');
+
+await char.startNotifications();
+
+ultimo=Date.now();
+ultimaZonaTempo=Date.now();
+
+char.addEventListener('characteristicvaluechanged',e=>{
+
+let bpm=e.target.value.getUint8(1);
+
+if(bpm>95&&!ativo){ativo=true;inicio=Date.now();}
+if(bpm<85&&ativo){ativo=false;}
+if(!ativo)return;
+
+bpmTotal+=bpm; leituras++;
+if(bpm>bpmMax)bpmMax=bpm;
+
+let tempo=((Date.now()-inicio)/60000).toFixed(1);
+let media=Math.round(bpmTotal/leituras);
+
+let [z,cor]=zona(bpm,idade);
+
+let agora=Date.now();
+zonas[z]+=(agora-ultimaZonaTempo)/1000;
+ultimaZonaTempo=agora;
+
+document.getElementById('bpm').innerText=bpm;
+document.getElementById('percentual').innerText=Math.round((bpm/(220-idade))*100)+"%";
+document.getElementById('calorias').innerText=calc(bpm,peso,idade)+" kcal";
+
+document.getElementById('tempo').innerText="Tempo: "+tempo+" min";
+document.getElementById('media').innerText="Média: "+media;
+document.getElementById('max').innerText="Máx: "+bpmMax;
+
+document.getElementById('painel').style.background=cor;
+
+});
+
+}
+
+// ===== CONTROLE =====
+function novoTreino(){
+calorias=0;bpmTotal=0;leituras=0;bpmMax=0;
+zonas={"Zona 1":0,"Zona 2":0,"Zona 3":0,"Zona 4":0,"Zona 5":0};
+ativo=false;
+}
+
+// ===== FINAL =====
+function finalizar(){
+ativo=false;
+if(device && device.gatt.connected){
+device.gatt.disconnect();
+}
+}
+
+// ===== SALVAR =====
+function salvar(){
+
+if(leituras < 10){
+alert("Treino muito curto");
+return;
+}
+
+let lista=JSON.parse(localStorage.getItem('treinos_'+aluno))||[];
+
+let tempoTotal=(Date.now()-inicio)/1000;
+let tempoAtivo=Object.values(zonas).reduce((a,b)=>a+b,0);
+let densidade=tempoAtivo/tempoTotal;
+
+let trimp=calcularTRIMP(zonas);
+let interp=interpretar(zonas,densidade,trimp);
+
+lista.push({
+calorias:calorias.toFixed(0),
+trimp:Math.round(trimp),
+densidade:(densidade*100).toFixed(0),
+media:Math.round(bpmTotal/leituras),
+max:bpmMax,
+interpretacao:interp,
+zonas:{...zonas}
+});
+
+localStorage.setItem('treinos_'+aluno,JSON.stringify(lista));
+
+mostrar();
+}
+
+// ===== HISTÓRICO =====
+function mostrar(){
+
+let lista=JSON.parse(localStorage.getItem('treinos_'+aluno))||[];
+let div=document.getElementById('historico');
+div.innerHTML='';
+
+lista.forEach((t,i)=>{
+div.innerHTML+=`
+<div class="card">
+Treino ${i+1}<br>
+🔥 ${t.calorias} kcal<br>
+
+<b>Carga:</b> ${t.trimp}<br>
+<div class="desc">Intensidade do treino</div>
+
+<b>Aproveitamento:</b> ${t.densidade}%<br>
+<div class="desc">Tempo realmente ativo</div>
+
+<b>Média:</b> ${t.media} | Máx: ${t.max}<br>
+
+<b>Resumo:</b> ${t.interpretacao}<br>
+
+🟢 ${(t.zonas["Zona 1"]/60).toFixed(1)}m
+🔵 ${(t.zonas["Zona 2"]/60).toFixed(1)}m
+🟡 ${(t.zonas["Zona 3"]/60).toFixed(1)}m
+🟠 ${(t.zonas["Zona 4"]/60).toFixed(1)}m
+🔴 ${(t.zonas["Zona 5"]/60).toFixed(1)}m
+</div>`;
+});
+
+}
+
+</script>
+
+</body>
+</html>
